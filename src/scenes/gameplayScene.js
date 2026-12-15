@@ -1,16 +1,16 @@
 var attempt = 1;
 // OGD 1.0: the hand-rolled `slog` was replaced by the opengamedata-log-js
 // package (bundled into src/utils/ogdlog.bundle.js). window.makeOGDLogger
-// constructs OGDLogger("MAGNET", "2", "1") and applies the OGD 1.0 endpoint +
-// schema version explicitly -- see src/utils/ogdlog.entry.js.
+// constructs OGDLogger("MAGNET", "2", "1"); the endpoint and schema version are
+// the module's shipped defaults (David's ruling 2026-12-15: games inherit from
+// the module, the package is updated later).
 //
 // The app id is "MAGNET", not "MAGNETISM", and the app version is 2 -- both
 // preserved exactly as simplelog had them.
 //
 // NOTE: Magnetism's simplelog.js POSTed to fielddaylab.wisc.edu/logger/log.php
-// (no `ogdlogger.` prefix), unlike most Yard games. Per David's ruling of
-// 2026-12-15 (Q6/Q11) that difference is discarded: Magnetism now points at
-// logger.api.opengamedata.io like everyone else.
+// (no `ogdlogger.` prefix), unlike most Yard games; it now uses whatever host
+// the package ships.
 var mySlog = makeOGDLogger("MAGNET", "2", "1");
 var GamePlayScene = function(game, stage)
 {
