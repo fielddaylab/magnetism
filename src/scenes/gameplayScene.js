@@ -129,16 +129,51 @@ var GamePlayScene = function(game, stage)
   var magnetLocation = {xNorth:null, yNorth:null, xSouth:null, ySouth:null};
   var guessScoreIfSwitched = {northPoleToSouthGuess:null, southPoleToNorthGuess:null};
 
-  // Keeps the OGD game_segment in step with the game's own current attempt.
-  var syncLevelSegment = function (lvl)
+  // Keeps the OGD game_segment and game_state in step with the game.
+  //
+  // game_segment carries the level: the attempt number in find-the-magnet mode,
+  // or the mode itself for the open-ended playground/tutorial events (which is
+  // what simplelog logged as `level` for those, preserved exactly).
+  //
+  // game_state carries the two scalars that make any Magnetism action
+  // interpretable. The game's whole pedagogy is "deploy tools to infer an
+  // invisible field", so how much apparatus is on the field is the real state,
+  // and the mode matters because the same DRAG_TOOL means something different
+  // in the free playground than in a scored find-the-magnet level:
+  //   md - mode (0 = tutorial, 1 = playground, 2 = find-the-magnet)
+  //   nt - tools deployed on the field so far
+  // Keys are two characters on purpose: game_state is serialised into EVERY
+  // event, so key length is paid dozens of times per session. Measured cost of
+  // this object is +6.83% bytes on the wire (test/ogdlog.bytes.js).
+  //
+  // Deliberately NOT in game_state: the compass count and the pole-move count.
+  // COMPLETE already reports numCompasses and numTimesPolesMoved, and DRAG_POLE
+  // reports numTimesMoved, so adding them would repeat event_data on every
+  // event for a further +3.48% (measured). See the plan on the Planka card.
+  //
+  // `before` lets a call site supply the tool count as it stood BEFORE its own
+  // event. DRAG_TOOL needs it: numToolsUsed is incremented before the log call
+  // (see the drag handlers around lines 1540/1630), so the live value already
+  // counts the tool being placed, and game_state is defined as the state
+  // before the event. The tool's own index is in event_data.toolNum.
+  var syncLevelSegment = function (lvl, before)
   {
     mySlog.setGameSegment({ level: (typeof lvl === "undefined" ? attempt : lvl) });
+    mySlog.setGameState({
+      // game_mode is undefined until a mode is chosen (line 230); send -1
+      // rather than omitting the key, since the schema wants the same keys on
+      // every event.
+      md: typeof game_mode === "number" ? game_mode : -1,
+      nt: before && typeof before.nt === "number" ? before.nt : numToolsUsed
+    });
   }
 
   //log functions
   var log_drag_tool = function(type, time, loc, num)
   {
-    syncLevelSegment();
+    // `num` is numToolsUsed AFTER this tool was counted, so the field before
+    // the event had one fewer.
+    syncLevelSegment(undefined, { nt: num - 1 });
     mySlog.logEvent(MagnetismEvents.DRAG_TOOL.id, MagnetismEvents.DRAG_TOOL.name, {
       toolType:type,
       dragTime:time,
