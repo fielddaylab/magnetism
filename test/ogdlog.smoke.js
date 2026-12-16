@@ -87,20 +87,32 @@ check(logger.getSchemaVersion() === EXPECTED_SCHEMA,
     "schema version is the module default \"" + EXPECTED_SCHEMA +
     "\" (the game calls no setSchemaVersion())");
 
-logger.setGameSegment({ level: 1 });
+// OGD 1.0 enrichment: syncLevelSegment() in gameplayScene.js sets the segment
+// and a 2-scalar game_state before every event. Mirrored here.
+// md: 0=GAME_TUT 1=GAME_PLAYGROUND 2=GAME_FIND; nt: tools on the field.
+const sync = (level, md, nt) => {
+    logger.setGameSegment({ level: level });
+    logger.setGameState({ md: md, nt: nt });
+};
+
+sync(1, 2, 0);  // pre-drag: the compass below is tool #1, so 0 were placed
 logger.logEvent(MagnetismEvents.DRAG_TOOL.id, MagnetismEvents.DRAG_TOOL.name,
     { toolType: "COMPASS", dragTime: 1.2, location: { x: 100, y: 200 }, toolNum: 1 });
+sync(1, 2, 1);
 logger.logEvent(MagnetismEvents.DRAG_POLE.id, MagnetismEvents.DRAG_POLE.name,
     { poleType: "NORTH", dragTime: 0.8, location: { x: 140, y: 210 },
       numTimesMoved: 1, distToPole: 35.2, numToolsUsed: 1 });
+sync(1, 2, 3);
 logger.logEvent(MagnetismEvents.COMPLETE.id, MagnetismEvents.COMPLETE.name,
     { guessScore: { northDist: 12, southDist: 18 },
       guessScoreIfSwitched: { northPoleToSouthGuess: 90, southPoleToNorthGuess: 88 },
       numCompasses: 2, ironFilingsUsed: true, magneticFilmUsed: false,
       levelTime: 61.4, numLevels: 1, numTimesPolesMoved: 3,
       magnetLocation: { xNorth: 1, yNorth: 2, xSouth: 3, ySouth: 4 } });
+sync(1, 1, 7);  // playground/tutorial events log level:game_mode
 logger.logEvent(MagnetismEvents.PLAYGROUND_EXIT.id, MagnetismEvents.PLAYGROUND_EXIT.name,
     { timeSpent: 120.0, numThingsDragged: 7 });
+sync(0, 0, 0);
 logger.logEvent(MagnetismEvents.TUTORIAL_EXIT.id, MagnetismEvents.TUTORIAL_EXIT.name,
     { timeSpent: 33.0 });
 logger.flush();
@@ -123,9 +135,33 @@ check(events.length === 5, "all 5 events in the batch");
 check(JSON.stringify(events.map(e => e.event_name)) ===
       JSON.stringify(["DRAG_TOOL", "DRAG_POLE", "COMPLETE", "PLAYGROUND_EXIT", "TUTORIAL_EXIT"]),
       "event names unchanged from the simplelog era");
+// Pin the actual catalog codes. A mistyped OGDEvents path yields undefined
+// silently, and a plausible-but-wrong code is worse than a crash: it
+// mis-aligns this game against every other game in cross-game analyses.
+check(JSON.stringify(events.map(e => e.event_id)) ===
+      JSON.stringify([4101, 4107, 3101, 3001, 2202]),
+      "event_ids are the reserved catalog codes 4101/4107/3101/3001/2202");
 check(events.every(e => typeof e.event_id === "number"), "every event carries a numeric event_id");
 check(events.every(e => "event_data" in e), "every event carries event_data (log.php rejects v1.0 events without it)");
 check(events.every(e => "game_segment" in e), "game_segment carries the level");
+
+// --- OGD 1.0 enrichment -------------------------------------------------
+check(events.every(e => "game_state" in e), "every event carries game_state");
+const states = events.map(e => JSON.parse(e.game_state));
+check(states.every(s => Object.keys(s).join(",") === "md,nt"),
+      "game_state has the same two keys on every event (md,nt), as the schema requires");
+check(states.every(s => typeof s.md === "number" && typeof s.nt === "number"),
+      "game_state values are all plain scalars - no arrays, no nesting");
+// DRAG_TOOL must describe the field BEFORE the tool it reports was placed.
+const dragTool = events.find(e => e.event_name === "DRAG_TOOL");
+check(JSON.parse(dragTool.game_state).nt === JSON.parse(dragTool.event_data).toolNum - 1,
+      "DRAG_TOOL game_state.nt excludes the tool being logged");
+// The mode must distinguish the open-ended modes from scored play, which is
+// the whole reason it is in game_state.
+check(JSON.parse(events.find(e => e.event_name === "PLAYGROUND_EXIT").game_state).md === 1 &&
+      JSON.parse(events.find(e => e.event_name === "TUTORIAL_EXIT").game_state).md === 0 &&
+      JSON.parse(dragTool.game_state).md === 2,
+      "game_state.md distinguishes tutorial (0) / playground (1) / find-the-magnet (2)");
 check(events.every(e => "session_sequence_index" in e), "session_sequence_index present");
 
 check(url.searchParams.get("game_id") === "MAGNET" && url.searchParams.get("game_id") !== "MAGNETISM",
