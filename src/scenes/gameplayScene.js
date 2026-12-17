@@ -1,5 +1,17 @@
 var attempt = 1;
-var mySlog = new slog("MAGNET", 2);
+// OGD 1.0: the hand-rolled `slog` was replaced by the opengamedata-log-js
+// package (bundled into src/utils/ogdlog.bundle.js). window.makeOGDLogger
+// constructs OGDLogger("MAGNET", "2", "1"); the endpoint and schema version are
+// the module's shipped defaults (David's ruling 2026-12-15: games inherit from
+// the module, the package is updated later).
+//
+// The app id is "MAGNET", not "MAGNETISM", and the app version is 2 -- both
+// preserved exactly as simplelog had them.
+//
+// NOTE: Magnetism's simplelog.js POSTed to fielddaylab.wisc.edu/logger/log.php
+// (no `ogdlogger.` prefix), unlike most Yard games; it now uses whatever host
+// the package ships.
+var mySlog = makeOGDLogger("MAGNET", "2", "1");
 var GamePlayScene = function(game, stage)
 {
   var self = this;
@@ -117,110 +129,72 @@ var GamePlayScene = function(game, stage)
   var magnetLocation = {xNorth:null, yNorth:null, xSouth:null, ySouth:null};
   var guessScoreIfSwitched = {northPoleToSouthGuess:null, southPoleToNorthGuess:null};
 
+  // Keeps the OGD game_segment in step with the game's own current attempt.
+  var syncLevelSegment = function (lvl)
+  {
+    mySlog.setGameSegment({ level: (typeof lvl === "undefined" ? attempt : lvl) });
+  }
+
   //log functions
   var log_drag_tool = function(type, time, loc, num)
   {
-    var log_data =
-    {
-      level:attempt,
-      event:"CUSTOM",
-      event_custom:1,
-      event_data_complex:{
-        event_custom:"DRAG_TOOL",
-        toolType:type,
-        dragTime:time,
-        location:loc,
-        toolNum:num
-      }
-    };
-    
-    log_data.event_data_complex = JSON.stringify(log_data.event_data_complex);
-    mySlog.log(log_data);
-    //console.log(log_data);
+    syncLevelSegment();
+    mySlog.logEvent(MagnetismEvents.DRAG_TOOL.id, MagnetismEvents.DRAG_TOOL.name, {
+      toolType:type,
+      dragTime:time,
+      location:loc,
+      toolNum:num
+    });
   }
 
   var log_drag_pole = function(pole, time, loc, num, dist, numTools)
   {
-    var log_data =
-    {
-      level:attempt,
-      event:"CUSTOM",
-      event_custom:2,
-      event_data_complex:{
-        event_custom:"DRAG_POLE",
-        poleType:pole,
-        dragTime:time,
-        location:loc,
-        numTimesMoved:num,
-        distToPole:dist,
-        numToolsUsed:numTools
-      }
-    };
-    
-    log_data.event_data_complex = JSON.stringify(log_data.event_data_complex);
-    mySlog.log(log_data);
-    //console.log(log_data);
+    syncLevelSegment();
+    mySlog.logEvent(MagnetismEvents.DRAG_POLE.id, MagnetismEvents.DRAG_POLE.name, {
+      poleType:pole,
+      dragTime:time,
+      location:loc,
+      numTimesMoved:num,
+      distToPole:dist,
+      numToolsUsed:numTools
+    });
   }
 
   var log_level_complete = function(score, numComp, filingsUsed, filmUsed, time, numlvls, numPoleMoves, magloc, switchedPoleScore)
   {
-    var log_data =
-    {
-      level:attempt,
-      event:"COMPLETE",
-      event_data_complex:{
-        guessScore:score,
-        guessScoreIfSwitched:switchedPoleScore,
-        numCompasses:numComp,
-        ironFilingsUsed:filingsUsed,
-        magneticFilmUsed:filmUsed,
-        levelTime:time,
-        numLevels:numlvls,
-        numTimesPolesMoved:numPoleMoves,
-        magnetLocation:magloc
-      }
-    };
-    
-    log_data.event_data_complex = JSON.stringify(log_data.event_data_complex);
-    mySlog.log(log_data);
-    //console.log(log_data);
+    syncLevelSegment();
+    mySlog.logEvent(MagnetismEvents.COMPLETE.id, MagnetismEvents.COMPLETE.name, {
+      guessScore:score,
+      guessScoreIfSwitched:switchedPoleScore,
+      numCompasses:numComp,
+      ironFilingsUsed:filingsUsed,
+      magneticFilmUsed:filmUsed,
+      levelTime:time,
+      numLevels:numlvls,
+      numTimesPolesMoved:numPoleMoves,
+      magnetLocation:magloc
+    });
+    mySlog.flush();
   }
 
   var log_playground_exit = function(time, numDrags)
   {
-    var log_data =
-    {
-      level:game_mode,
-      event:"CUSTOM",
-      event_custom:3,
-      event_data_complex:{
-        event_custom:"PLAYGROUND_EXIT",
-        timeSpent:time,
-        numThingsDragged:numDrags
-      }
-    };
-    
-    log_data.event_data_complex = JSON.stringify(log_data.event_data_complex);
-    mySlog.log(log_data);
-    //console.log(log_data);
+    // the playground/tutorial events logged `level:game_mode`, not `level:attempt`
+    syncLevelSegment(game_mode);
+    mySlog.logEvent(MagnetismEvents.PLAYGROUND_EXIT.id, MagnetismEvents.PLAYGROUND_EXIT.name, {
+      timeSpent:time,
+      numThingsDragged:numDrags
+    });
+    mySlog.flush();
   }
 
   var log_tutorial_exit = function(time)
   {
-    var log_data =
-    {
-      level:game_mode,
-      event:"CUSTOM",
-      event_custom:4,
-      event_data_complex:{
-        event_custom:"TUTORIAL_EXIT",
-        timeSpent:time,
-      }
-    };
-    
-    log_data.event_data_complex = JSON.stringify(log_data.event_data_complex);
-    mySlog.log(log_data);
-    //console.log(log_data);
+    syncLevelSegment(game_mode);
+    mySlog.logEvent(MagnetismEvents.TUTORIAL_EXIT.id, MagnetismEvents.TUTORIAL_EXIT.name, {
+      timeSpent:time,
+    });
+    mySlog.flush();
   }
 
   self.ready = function()
