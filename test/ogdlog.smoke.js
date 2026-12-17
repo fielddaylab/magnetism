@@ -123,10 +123,90 @@ check(events.length === 5, "all 5 events in the batch");
 check(JSON.stringify(events.map(e => e.event_name)) ===
       JSON.stringify(["DRAG_TOOL", "DRAG_POLE", "COMPLETE", "PLAYGROUND_EXIT", "TUTORIAL_EXIT"]),
       "event names unchanged from the simplelog era");
-check(events.every(e => typeof e.event_id === "number"), "every event carries a numeric event_id");
 check(events.every(e => "event_data" in e), "every event carries event_data (log.php rejects v1.0 events without it)");
-check(events.every(e => "game_segment" in e), "game_segment carries the level");
+check(events.every(e => "game_segment" in e), "game_segment is present on every event");
 check(events.every(e => "session_sequence_index" in e), "session_sequence_index present");
+
+// --- each event's ACTUAL code, paired by position AND name -----------------
+// `typeof event_id === "number"` only catches an undefined OGDEvents path. Both
+// this test and src/utils/ogdlog.entry.js read the SAME MagnetismEvents map, so
+// a wrong-but-valid mapping would satisfy a type check in both places and ship
+// silently. Naming the expected enum path per event breaks that agreement: the
+// test now states what each event MUST be rather than echoing whatever the map
+// says. DRAG_TOOL (PlaceObjectValid) and DRAG_POLE (ModifyObject) are
+// deliberately different verbs and are the easiest pair here to transpose,
+// which is exactly why each is pinned to its own path. The name is asserted
+// alongside the code so a reordering fails loudly instead of quietly checking
+// the wrong row.
+const EXPECTED_EVENTS = [
+    ["DRAG_TOOL",       OGDEvents.PlayerAction.PuzzleConstructedResponse.PlaceObjectValid],
+    ["DRAG_POLE",       OGDEvents.PlayerAction.PuzzleConstructedResponse.ModifyObject],
+    ["COMPLETE",        OGDEvents.Segmentation.ExclusiveTopologicalSegments.EndSegmentLevel],
+    ["PLAYGROUND_EXIT", OGDEvents.Segmentation.GlobalGameplaySegments.EndGlobalSegment],
+    ["TUTORIAL_EXIT",   OGDEvents.NarrativeCommunication.Tutorialization.ExitTutorial],
+];
+check(events.length === EXPECTED_EVENTS.length,
+      "the batch holds exactly the " + EXPECTED_EVENTS.length + " events asserted below");
+EXPECTED_EVENTS.forEach(([name, id], i) => {
+    const e = events[i] || {};
+    check(e.event_name === name && e.event_id === id,
+          "events[" + i + "] is " + name + " carrying event_id " + id +
+          " (got " + e.event_name + "/" + e.event_id + ")");
+});
+
+// --- literal pins: catch a silent upstream RENUMBERING ---------------------
+// Every assertion above is expressed in enum paths, so it follows the package
+// wherever it goes -- if opengamedata-log-js renumbered EndSegmentLevel, the
+// game and this test would move together and nothing would fail, while every
+// already-collected row in the database kept the old code. These literals are
+// the only check that can see that happen. There is no documented code table in
+// this repo's readme.md to assert against, so the literal lives here with the
+// enum it must equal named beside it.
+// Verified against opengamedata-log-js 3.0.0-rc1 (package.json dependency).
+check(OGDEvents.PlayerAction.PuzzleConstructedResponse.PlaceObjectValid === 4101,
+      "package code pin: PlayerAction.PuzzleConstructedResponse.PlaceObjectValid === 4101");
+check(OGDEvents.PlayerAction.PuzzleConstructedResponse.ModifyObject === 4107,
+      "package code pin: PlayerAction.PuzzleConstructedResponse.ModifyObject === 4107");
+check(OGDEvents.Segmentation.ExclusiveTopologicalSegments.EndSegmentLevel === 3101,
+      "package code pin: Segmentation.ExclusiveTopologicalSegments.EndSegmentLevel === 3101");
+check(OGDEvents.Segmentation.GlobalGameplaySegments.EndGlobalSegment === 3001,
+      "package code pin: Segmentation.GlobalGameplaySegments.EndGlobalSegment === 3001");
+check(OGDEvents.NarrativeCommunication.Tutorialization.ExitTutorial === 2202,
+      "package code pin: NarrativeCommunication.Tutorialization.ExitTutorial === 2202");
+
+// --- payload VALUES, not just presence -------------------------------------
+// The package serialises event_data and game_segment to JSON strings on the
+// wire, so parse them back before inspecting. These assert the exact values
+// this test passed in above: presence alone would pass even if the adapter
+// dropped or rewrote the payload.
+const dataOf = (e) => typeof e.event_data === "string" ? JSON.parse(e.event_data) : (e.event_data || {});
+const segOf = (e) => typeof e.game_segment === "string" ? JSON.parse(e.game_segment) : (e.game_segment || {});
+
+check(events.every(e => segOf(e).level === 1),
+      "game_segment carries level 1 -- the level set via setGameSegment({level: 1})");
+
+const tool = dataOf(events[0]);
+check(tool.toolType === "COMPASS" && tool.dragTime === 1.2 &&
+      tool.location.x === 100 && tool.location.y === 200 && tool.toolNum === 1,
+      "DRAG_TOOL event_data round-trips toolType=COMPASS at location {x:100, y:200}");
+
+const pole = dataOf(events[1]);
+check(pole.poleType === "NORTH" && pole.dragTime === 0.8 && pole.numTimesMoved === 1 &&
+      pole.distToPole === 35.2 && pole.numToolsUsed === 1,
+      "DRAG_POLE event_data round-trips poleType=NORTH, distToPole=35.2");
+
+const complete = dataOf(events[2]);
+check(complete.guessScore.northDist === 12 && complete.guessScore.southDist === 18 &&
+      complete.guessScoreIfSwitched.northPoleToSouthGuess === 90 &&
+      complete.numCompasses === 2 && complete.ironFilingsUsed === true &&
+      complete.magneticFilmUsed === false && complete.levelTime === 61.4 &&
+      complete.numTimesPolesMoved === 3 && complete.magnetLocation.xNorth === 1,
+      "COMPLETE event_data round-trips the nested guessScore, tool flags and magnetLocation");
+
+check(dataOf(events[3]).timeSpent === 120.0 && dataOf(events[3]).numThingsDragged === 7,
+      "PLAYGROUND_EXIT event_data round-trips timeSpent=120.0, numThingsDragged=7");
+check(dataOf(events[4]).timeSpent === 33.0,
+      "TUTORIAL_EXIT event_data round-trips timeSpent=33.0");
 
 check(url.searchParams.get("game_id") === "MAGNET" && url.searchParams.get("game_id") !== "MAGNETISM",
     "app id is MAGNET (not MAGNETISM) -- what the game has always logged as");
